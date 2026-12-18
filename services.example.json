@@ -1,0 +1,38 @@
+{
+  "critical_tags": {
+    "money": ["deposit", "withdraw"],
+    "auth": ["login", "password_reset"]
+  },
+  "services": {
+    "web-api": {
+      "repo": "platform", "profile": "base", "tags": ["auth"],
+      "calls": ["auth-service", "ledger"], "shares": ["table:user", "cache:session"],
+      "scenarios": ["login"]
+    },
+    "auth-service": {
+      "repo": "auth", "profile": "base", "tags": ["auth"],
+      "calls": ["notify-worker"], "shares": ["cache:session"],
+      "scenarios": ["login", "password_reset"]
+    },
+    "ledger": {
+      "repo": "money", "profile": "money", "tags": ["money"],
+      "calls": ["payment-adapter"], "shares": ["queue:ledger.events", "table:account"],
+      "scenarios": ["deposit", "withdraw"]
+    },
+    "payment-adapter": {
+      "repo": "money", "profile": "money", "tags": ["money"],
+      "calls": [], "shares": [],
+      "scenarios": ["withdraw"]
+    },
+    "notify-worker": {
+      "repo": "platform", "profile": "events",
+      "calls": [], "shares": ["queue:ledger.events"],
+      "scenarios": ["mq_consumers"]
+    },
+    "gateway": {
+      "repo": "edge", "profile": "edge",
+      "calls": ["web-api"], "shares": [],
+      "scenarios": []
+    }
+  }
+}

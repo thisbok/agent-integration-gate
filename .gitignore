@@ -1,0 +1,7 @@
+.env.local
+.public-denylist
+services.json
+.state/
+report/
+__pycache__/
+.DS_Store
