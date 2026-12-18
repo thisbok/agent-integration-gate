@@ -1,0 +1,40 @@
+# Example cases (docs/TEST-MODEL.md section 2). Services, paths, and codes are examples.
+module: ledger
+cases:
+  - endpoint: GET /api/v1/balances
+    kind: success
+    name: logged-in member reads balances
+    request: {as: basic}
+    expect: {http: 200, code: 0}
+
+  - endpoint: GET /api/v1/balances
+    kind: auth
+    name: no token
+    expect: {http: 200, code: 10002}
+
+  - endpoint: POST /api/v1/withdrawals
+    kind: input
+    name: negative amount
+    request: {as: wallet, sign: true, body: {asset: ETH, amount: "-1", to: "0x{{run}}"}}
+    expect: {http: 400, code: 10020}
+
+  - endpoint: POST /api/v1/withdrawals
+    kind: state
+    name: insufficient balance
+    request: {as: basic, sign: true, body: {asset: ETH, amount: "999999", to: "0x{{run}}"}}
+    expect: {http: 200, code: 10036}
+
+  - endpoint: POST /api/v1/notifications/sms
+    kind: success
+    name: send SMS, and check the body the test double received
+    request: {internal_auth: true, body: {to: "01000000000", text: "code {{run}}"}}
+    expect:
+      http: 200
+      code: 0
+      wiremock: {url: "^/sms/send$", method: POST, contains: "code "}
+
+  - endpoint: POST /api/v1/orders
+    kind: input
+    name: empty body
+    expect: {http: 500}
+    issue: "No validation, database error 500. Should be 400"

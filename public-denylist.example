@@ -1,0 +1,13 @@
+# Copy this file to .public-denylist and fill it in (.public-denylist is never committed).
+# One grep -E regex per line, case-insensitive. List names that must not be published.
+#
+# Company, product, domain
+# acme
+# acme-?corp
+# example-internal\.com
+# Service and repository names
+# billing-core
+# External vendor and account names
+# Wiki page numbers, ticket keys
+# PROJ-[0-9]+
+# People's names and accounts
