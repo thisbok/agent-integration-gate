@@ -74,7 +74,7 @@ hits=$(git -C "$W" diff -U0 "origin/$T...HEAD" -- . ':(exclude)*.md' \
       if [ -f "$allow" ]; then
         while IFS= read -r rule; do
           [ -n "$rule" ] && [ "${rule#\#}" = "$rule" ] || continue   # skip blanks and comments (no case: bash 3.2 misparses it inside $(...))
-          if echo "$p" | grep -qE "^(${rule%%:*})$" && echo "$text" | grep -qE "${rule#*:}"; then allowed=1; break; fi
+          if grep -qE "^(${rule%%:*})$" <<<"$p" && grep -qE "${rule#*:}" <<<"$text"; then allowed=1; break; fi
         done < "$allow"
       fi
       [ "$allowed" = 1 ] || echo "$p:$ln"

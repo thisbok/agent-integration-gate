@@ -69,7 +69,7 @@ EOF
 expect_rc 1 "unknown name in calls" python3 "$S" --map "$T/badmap.json" a; expect_out "names the typo" "a.calls -> typo"
 
 echo "== prepush"
-R="$T/repo"; mkdir -p "$R" && cd "$R" && git init -q --bare origin.git && git clone -q origin.git w 2>/dev/null && cd w
+R="$T/repo"; mkdir -p "$R" && cd "$R" && git init -q --bare origin.git && git clone -q origin.git w 2>/dev/null && cd w || exit 1
 git checkout -q -b develop
 mkdir -p svc/src/main/resources/db/migration docs; echo '<project/>' > pom.xml; echo '<project/>' > svc/pom.xml
 touch svc/src/main/resources/db/migration/V13__a.sql; echo a > svc/a.txt; echo d > docs/x.md
@@ -102,7 +102,7 @@ expect_rc 1 "module change" "$PP" "$W" develop; expect_out "module dependents" "
 git remote set-url origin "$R/nowhere.git"
 expect_rc 1 "fetch failure is FAIL" "$PP" "$W" develop; expect_out "fetch failure" "FAIL  fetch failed"
 OFFLINE=1 "$PP" "$W" develop >"$T/out" 2>&1; expect_out "OFFLINE=1 warns" "WARN  offline"
-cd "$SRC"
+cd "$SRC" || exit 1
 
 echo "== install-hook"
 expect_rc 0 "install" "$G/scripts/install-hook.sh" "$W"; [ -x "$R/origin.git/../w/.git/hooks/pre-push" ] && ok || no "hook not installed"
