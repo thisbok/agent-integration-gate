@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034  # sourced: variables are used by the scripts that load it
 # Shared functions. Other scripts load this with `. scripts/lib.sh`.
 #
 # Settings (environment variables). Precedence: caller's environment > .env.local > .env
@@ -29,7 +30,8 @@ dcall() { (cd "$ROOT" && docker compose -p "$IT_PROJECT" "$@"); }
 repo_root() { (cd "$ROOT" && git -C "$1" rev-parse --show-toplevel 2>/dev/null); }
 
 claim_key() { cat "$CLAIM_DIR/key" 2>/dev/null || true; }
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+# GNU first: on Linux `stat -f` means file-system status and prints text instead of failing
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
 fmt_time() { date -r "$1" '+%m-%d %H:%M' 2>/dev/null || date -d "@$1" '+%m-%d %H:%M' 2>/dev/null || echo '?'; }
 claim_desc() { # one line: key, start time, age, idle time since last gated command, note
   local k s l n now; k=$(claim_key); s=$(cat "$CLAIM_DIR/since" 2>/dev/null || echo 0)

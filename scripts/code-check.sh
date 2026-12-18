@@ -34,7 +34,7 @@ while read -r cname; do
   else
     branch=$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
     head=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)
-    if ! printf '%s' "$known" | grep -qxF "$repo"; then res="FAIL built from a path no *_DIR names"
+    if ! grep -qxF "$repo" <<<"$known"; then res="FAIL built from a path no *_DIR names"
     elif [ "$head" != "$commit" ]; then res="FAIL repo HEAD (${head:0:9}) differs; rebuild"
     elif [ "$fresh" != 1 ]; then res="FAIL artifact freshness not asserted (IT_ARTIFACT_FRESH); commit unknown"
     elif [ "$dirty" = 1 ]; then res="FAIL built with uncommitted changes"
