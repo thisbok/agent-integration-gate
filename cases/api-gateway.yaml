@@ -151,11 +151,11 @@
      "request": {},
      "expect": {"http": 400, "error": "API key not found"}},
 
-    {"endpoint": "GET /fallback/api-key-service", "kind": "state", "name": "fallback endpoint answers 503",
+    {"endpoint": "GET /fallback/api-key-service", "kind": "state", "name": "fallback endpoint answers 503", "stacks": ["spring"],
      "request": {},
      "expect": {"http": 503, "error": "API Key Service is temporarily unavailable. Please try again later."}},
 
-    {"endpoint": "GET /fallback/analytics-service", "kind": "state", "name": "analytics fallback endpoint answers 503",
+    {"endpoint": "GET /fallback/analytics-service", "kind": "state", "name": "analytics fallback endpoint answers 503", "stacks": ["spring"],
      "request": {},
      "expect": {"http": 503, "error": "Analytics Service is temporarily unavailable. Please try again later."}},
 
@@ -163,8 +163,12 @@
      "request": {},
      "expect": {"http": 503, "error": "Analytics Service is temporarily unavailable. Please try again later."}},
 
-    {"endpoint": "GET /actuator/health", "kind": "success", "name": "health",
+    {"endpoint": "GET /actuator/health", "kind": "success", "name": "health", "stacks": ["spring"],
      "request": {},
-     "expect": {"http": 200, "json": {"status": "UP"}}}
+     "expect": {"http": 200, "json": {"status": "UP"}}},
+
+    {"endpoint": "GET /health", "kind": "success", "name": "health", "stacks": ["axum"],
+     "request": {},
+     "expect": {"http": 200, "json": {"status": "ok", "checks.redis": "ok"}}}
   ]
 }
