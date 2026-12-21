@@ -41,6 +41,20 @@ LOG_FILE=$RUN/logs-$2/api-gateway.log
 ENV
 }
 
+# The same settings in the axum gateway's own names
+rust_env() {
+  cat <<ENV
+GATEWAY_SERVER__PORT=$1
+GATEWAY_REDIS__HOST=127.0.0.1
+GATEWAY_REDIS__PORT=$REDIS_PORT
+GATEWAY_UPSTREAMS__API_KEY_SERVICE=http://127.0.0.1:$UPSTREAM_PORT
+GATEWAY_UPSTREAMS__ANALYTICS_SERVICE=http://127.0.0.1:18082
+GATEWAY_KAFKA__BROKERS=127.0.0.1:19092
+GATEWAY_AUTH__IP_WHITELIST=true
+GATEWAY_AUTH__RATE_LIMIT__PER_MINUTE__BASIC=5
+ENV
+}
+
 start() { # name, command...
   local name="$1"; shift
   if [ -f "$RUN/$name.pid" ] && kill -0 "$(cat "$RUN/$name.pid")" 2>/dev/null; then echo "[local] $name already running"; return; fi
@@ -76,10 +90,12 @@ case "${1:-status}" in
     jar="$GW_KOTLIN/build/libs/api-gateway-kotlin-1.0.0.jar"
     if [ -f "$jar" ]; then start_gateway gateway-kotlin 18180 "$java" -Xmx384m -jar "$jar"; else echo "[local] gateway-kotlin: no build at $jar, skipped"; fi
     bin="$GW_RUST/target/release/api-gateway"
-    if [ -x "$bin" ]; then start_gateway gateway-rust 18280 "$bin"; else echo "[local] gateway-rust: no build at $bin, skipped"; fi
+    # shellcheck disable=SC2046
+    if [ -x "$bin" ]; then start gateway-rust env $(rust_env 18280) "$bin"; else echo "[local] gateway-rust: no build at $bin, skipped"; fi
     for pair in gateway-java:18080 gateway-kotlin:18180 gateway-rust:18280; do
       [ -f "$RUN/${pair%%:*}.pid" ] || continue
-      wait_http "${pair%%:*}" "http://127.0.0.1:${pair##*:}/actuator/health" || failed=1
+      health=/actuator/health; [ "${pair%%:*}" = gateway-rust ] && health=/health
+      wait_http "${pair%%:*}" "http://127.0.0.1:${pair##*:}$health" || failed=1
     done
     exit $failed ;;
   down)

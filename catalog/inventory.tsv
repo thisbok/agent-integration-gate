@@ -2,6 +2,7 @@ method	path	auth	route
 ANY	/api/v1/api-keys/**	signed	api-key-service
 ANY	/api/v1/api-keys-test/**	open	api-key-service-no-auth
 ANY	/internal/api/v1/analytics/**	open	analytics-service-internal
-ANY	/fallback/api-key-service	open	(gateway)
-ANY	/fallback/analytics-service	open	(gateway)
-GET	/actuator/health	open	(gateway)
+ANY	/fallback/api-key-service	open	(gateway, spring)
+ANY	/fallback/analytics-service	open	(gateway, spring)
+GET	/actuator/health	open	(gateway, spring)
+GET	/health	open	(gateway, axum)

@@ -72,8 +72,27 @@ services:
     ports: ["127.0.0.1:19080:18080"]
     profiles: [kotlin]
 
+  # Same settings as the two Spring gateways, in this gateway's own names (config/gateway.toml)
   gateway-rust:
-    <<: *gateway
     image: ${IT_PROJECT:-gw}/gateway-rust:local
     ports: ["127.0.0.1:19080:18080"]
     profiles: [rust]
+    cpus: ${BENCH_CPUS:-2}
+    mem_limit: ${BENCH_MEMORY:-1g}
+    depends_on:
+      redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      upstream: {condition: service_started}
+    environment:
+      GATEWAY_REDIS__HOST: redis
+      GATEWAY_KAFKA__BROKERS: kafka:9092
+      GATEWAY_UPSTREAMS__API_KEY_SERVICE: http://upstream:18081
+      GATEWAY_UPSTREAMS__ANALYTICS_SERVICE: http://127.0.0.1:18082
+      GATEWAY_AUTH__IP_WHITELIST: "true"
+      GATEWAY_AUTH__RATE_LIMIT__PER_MINUTE__PREMIUM: "1000000000"
+      RUST_LOG: warn
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:18080/health"]
+      interval: 1s
+      timeout: 3s
+      retries: 120

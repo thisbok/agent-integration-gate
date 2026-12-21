@@ -113,10 +113,26 @@ services:
     image: ${IT_PROJECT}/gateway-kotlin:local
     ports: ["127.0.0.1:18180:18080"]
 
+  # Same settings as the two Spring gateways, in this gateway's own names (config/gateway.toml)
   gateway-rust:
-    <<: *gateway
     image: ${IT_PROJECT}/gateway-rust:local
     ports: ["127.0.0.1:18280:18080"]
+    depends_on:
+      redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      api-key-service: {condition: service_healthy}
+    environment:
+      GATEWAY_REDIS__HOST: redis
+      GATEWAY_KAFKA__BROKERS: kafka:9092
+      GATEWAY_UPSTREAMS__API_KEY_SERVICE: http://api-key-service:18081
+      GATEWAY_UPSTREAMS__ANALYTICS_SERVICE: http://127.0.0.1:18082
+      GATEWAY_AUTH__IP_WHITELIST: "true"
+      GATEWAY_AUTH__RATE_LIMIT__PER_MINUTE__BASIC: "5"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:18080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
 
 volumes:
   mysql-data:

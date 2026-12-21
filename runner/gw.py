@@ -111,8 +111,26 @@ def module_url(module):
     return TARGETS["modules"][module]["url"]
 
 
+# What differs between the stacks the gateways are built on. Behaviour on the routes is the same for all of
+# them; the operational surface (health endpoint, where a route's fallback comes from) follows each stack.
+STACKS = {
+    "spring": {"health": "/actuator/health", "healthy": lambda body: body.get("status") == "UP",
+               "redis_ok": lambda body: body.get("components", {}).get("redis", {}).get("status") == "UP"},
+    "axum": {"health": "/health", "healthy": lambda body: body.get("status") == "ok",
+             "redis_ok": lambda body: body.get("checks", {}).get("redis") == "ok"},
+}
+
+
+def stack_name(module):
+    return TARGETS["modules"][module].get("stack", "spring")
+
+
+def stack(module):
+    return STACKS[stack_name(module)]
+
+
 def is_up(module):
-    res = http("GET", module_url(module) + "/actuator/health", timeout=3)
+    res = http("GET", module_url(module) + stack(module)["health"], timeout=3)
     return res is not None and res.status in (200, 503)
 
 

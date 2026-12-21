@@ -18,6 +18,7 @@ import importlib.util
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,11 +46,11 @@ def repo_dirs():
 ROUTE_SOURCES = {
     "gateway-java": ("GATEWAY_DIR", "backend/api-gateway/src/main/resources/application.yml"),
     "gateway-kotlin": ("GATEWAY_KOTLIN_DIR", "src/main/resources/application.yml"),
-    "gateway-rust": ("GATEWAY_RUST_DIR", "config/application.yml"),
+    "gateway-rust": ("GATEWAY_RUST_DIR", "config/gateway.toml"),
 }
 
 
-def routes_of(text):
+def spring_routes(text):
     """(route id, path pattern, auth) from spring.cloud.gateway.routes, read without a YAML parser."""
     routes, current = [], None
     for line in text.splitlines():
@@ -66,15 +67,25 @@ def routes_of(text):
     return [(r["id"], path, r["auth"]) for r in routes for path in r["paths"]]
 
 
+def toml_routes(text):
+    """The same triples from the [[routes]] tables of the axum gateway's gateway.toml."""
+    return [(r["id"], r["path"], "signed" if r.get("auth") else "open") for r in tomllib.loads(text).get("routes", [])]
+
+
+def routes_of(path):
+    return (toml_routes if path.suffix == ".toml" else spring_routes)(path.read_text())
+
+
 def build_inventory():
     dirs = repo_dirs()
     files = {m: dirs[var] / rel for m, (var, rel) in ROUTE_SOURCES.items() if var in dirs}
-    per_module = {m: routes_of(path.read_text()) for m, path in files.items() if path.exists()}
+    per_module = {m: routes_of(path) for m, path in files.items() if path.exists()}
     reference = per_module.get(gw.TARGETS["reference"]) or next(iter(per_module.values()))
     differing = [m for m, routes in per_module.items() if routes != reference]
     rows = [("ANY", path, auth, route) for route, path, auth in reference]
-    rows += [("ANY", "/fallback/api-key-service", "open", "(gateway)"), ("ANY", "/fallback/analytics-service", "open", "(gateway)"),
-             ("GET", "/actuator/health", "open", "(gateway)")]
+    # Endpoints of the gateways themselves; these follow each stack's conventions
+    rows += [("ANY", "/fallback/api-key-service", "open", "(gateway, spring)"), ("ANY", "/fallback/analytics-service", "open", "(gateway, spring)"),
+             ("GET", "/actuator/health", "open", "(gateway, spring)"), ("GET", "/health", "open", "(gateway, axum)")]
     return rows, differing
 
 
@@ -221,6 +232,8 @@ def api_test(args):
 
     for module, up in modules:
         for index, case in enumerate(cases):
+            if "stacks" in case and gw.stack_name(module) not in case["stacks"]:
+                continue  # an endpoint of another stack's own surface, not something this module is meant to have
             cells = [module, case["endpoint"], case["kind"], case["name"]]
             if not up:
                 report.add(*cells, "SKIP", "module is not running")
@@ -306,19 +319,20 @@ def smoke(args):
             report.add(module, "running", "SKIP", "module is not running")
             continue
         base = gw.module_url(module)
-        health = gw.http("GET", base + "/actuator/health")
-        record(module, "health is UP", health is not None and health.status == 200 and (health.json or {}).get("status") == "UP",
+        conventions = gw.stack(module)
+        health = gw.http("GET", base + conventions["health"])
+        body = (health.json if health else None) or {}
+        record(module, "health is ok", health is not None and health.status == 200 and conventions["healthy"](body),
                f"{health.status if health else 'no answer'} {health.body[:200] if health else ''}")
-        components = (health.json or {}).get("components", {}) if health else {}
-        record(module, "health sees redis", components.get("redis", {}).get("status") == "UP", f"components: {sorted(components)}")
+        record(module, "health sees redis", conventions["redis_ok"](body), f"health body: {health.body[:200] if health else ''}")
         reach = gw.http("GET", base + "/api/v1/api-keys-test/access/" + gw.TARGETS["keys"]["key2"]["access_key"])
         record(module, "reaches api-key-service through the open route", reach is not None and reach.status == 200,
                f"{reach.status if reach else 'no answer'}")
         missing = gw.http("GET", base + "/no-such-route")
         record(module, "unknown path is 404 JSON", missing is not None and missing.status == 404 and missing.error is not None,
                f"{missing.status if missing else 'no answer'}")
-        fallback = gw.http("GET", base + "/fallback/api-key-service")
-        record(module, "fallback endpoint is 503", fallback is not None and fallback.status == 503, f"{fallback.status if fallback else 'no answer'}")
+        fallback = gw.http("GET", base + "/internal/api/v1/analytics/ping")
+        record(module, "a route whose upstream is absent answers 503", fallback is not None and fallback.status == 503, f"{fallback.status if fallback else 'no answer'}")
 
     path = report.write()
     print(f"smoke: {report.summary()}   report: {path.relative_to(ROOT)}")

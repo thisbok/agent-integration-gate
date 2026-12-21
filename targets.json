@@ -8,13 +8,16 @@
   "reference": "gateway-java",
   "modules": {
     "gateway-java": {
-      "url": "http://127.0.0.1:18080"
+      "url": "http://127.0.0.1:18080",
+      "stack": "spring"
     },
     "gateway-kotlin": {
-      "url": "http://127.0.0.1:18180"
+      "url": "http://127.0.0.1:18180",
+      "stack": "spring"
     },
     "gateway-rust": {
-      "url": "http://127.0.0.1:18280"
+      "url": "http://127.0.0.1:18280",
+      "stack": "axum"
     }
   },
   "keys": {

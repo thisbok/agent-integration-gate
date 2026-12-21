@@ -26,7 +26,8 @@ for name in "${GATEWAYS[@]}"; do
   echo "== $service (cpus $BENCH_CPUS, memory $BENCH_MEMORY)" >&2
   started=$(python3 -c 'import time; print(time.time())')
   compose --profile "$name" up -d "$service" >/dev/null 2>&1
-  until curl -fsS -o /dev/null "$BASE/actuator/health" 2>/dev/null; do sleep 0.05; done
+  health=/actuator/health; [ "$name" = rust ] && health=/health
+  until curl -fsS -o /dev/null "$BASE$health" 2>/dev/null; do sleep 0.05; done
   startup=$(python3 -c "import time; print(round(time.time() - $started, 2))")
   idle=$(memory_mib "$container")
 
