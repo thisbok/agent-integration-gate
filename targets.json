@@ -43,5 +43,9 @@
       "secret": "AES_ENCRYPTED_SECRET_KEY_ENTERPRISE",
       "client_id": "enterprise-client-001"
     }
+  },
+  "rate_limits": {
+    "BASIC": 5,
+    "PREMIUM": 1000
   }
 }

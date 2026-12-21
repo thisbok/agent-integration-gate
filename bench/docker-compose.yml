@@ -19,6 +19,8 @@ x-gateway: &gateway
     API_KEY_SERVICE_URL: http://upstream:18081
     ANALYTICS_SERVICE_URL: http://127.0.0.1:18082
     API_KEY_IP_WHITELIST_ENABLED: "true"
+    # the limit is checked and counted on every request, but set too high to be reached
+    RATE_LIMIT_PREMIUM: "1000000000"
     RUST_LOG: warn
     LOGGING_LEVEL_ROOT: WARN
     LOGGING_LEVEL_COM_EXEC: WARN

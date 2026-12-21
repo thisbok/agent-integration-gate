@@ -131,6 +131,14 @@
      "request": {"as": "key2", "body": {"description": "no client"}},
      "expect": {"http": 400}},
 
+    {"endpoint": "GET /api/v1/api-keys", "kind": "success", "name": "response carries the key's rate limit (PREMIUM)",
+     "request": {"as": "key2"},
+     "expect": {"http": 200, "headers": {"x-ratelimit-limit": "1000", "retry-after": "absent"}}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "rejected request carries no rate limit headers",
+     "request": {"as": "key2", "secret": "wrong-secret"},
+     "expect": {"http": 401, "error": "Invalid signature", "headers": {"x-ratelimit-limit": "absent"}}},
+
     {"endpoint": "GET /api/v1/api-keys", "kind": "input", "name": "sort by a field that does not exist is rejected by api-key-service",
      "request": {"as": "key2", "query": "sort=nope"},
      "expect": {"http": 400, "error": "Invalid request parameter"}},
