@@ -10,12 +10,13 @@ with real Redis, Kafka, MySQL and the real api-key-service. A run against these 
 
 The Redis double speaks RESP2 and implements only what the gateways and the runner use:
 PING, HELLO (refused, so clients fall back to RESP2), AUTH, SELECT, CLIENT, GET, SET (EX/PX/NX), SETEX, DEL,
-EXISTS, TTL, KEYS, FLUSHDB, INFO, COMMAND.
+EXISTS, INCR, INCRBY, EXPIRE, PEXPIRE, TTL, KEYS, FLUSHDB, INFO, COMMAND.
 
 The api-key-service double answers like the real controller does for the seeded sample keys
 (module-core/.../V003__Insert_sample_api_keys.sql), including its error statuses, and records every request
 at GET /__admin/requests so a scenario can tell whether a gateway called it or used the cache.
 """
+import os
 import urllib.parse
 import json
 import socketserver
@@ -85,6 +86,20 @@ def execute(args):
                     if name == "DEL":
                         del DATA[raw.decode()]
             return b":%d\r\n" % count
+        if name in ("INCR", "INCRBY"):
+            entry = _live(keys[0])
+            try:
+                count = (int(entry[0]) if entry else 0) + (int(args[2]) if name == "INCRBY" else 1)
+            except ValueError:
+                return b"-ERR value is not an integer or out of range\r\n"
+            DATA[keys[0]] = (str(count).encode(), entry[1] if entry else None)
+            return b":%d\r\n" % count
+        if name in ("EXPIRE", "PEXPIRE"):
+            entry = _live(keys[0])
+            if not entry:
+                return b":0\r\n"
+            DATA[keys[0]] = (entry[0], time.time() + float(args[2]) * (1.0 if name == "EXPIRE" else 0.001))
+            return b":1\r\n"
         if name == "TTL":
             entry = _live(keys[0])
             if not entry:
@@ -129,16 +144,17 @@ SORTABLE = {"id", "accessKey", "clientId", "status", "createdAt", "updatedAt", "
 
 KEYS = [
     {"id": 1, "accessKey": "test-access-key-001", "clientId": "client-001", "secret": "AES_ENCRYPTED_SECRET_KEY_001",
-     "description": "dev key", "status": "ACTIVE", "allowedIps": "127.0.0.1,192.168.1.0/24"},
+     "description": "dev key", "status": "ACTIVE", "allowedIps": "127.0.0.1,192.168.1.0/24", "rateLimitTier": "BASIC"},
     {"id": 2, "accessKey": "test-access-key-002", "clientId": "client-002", "secret": "AES_ENCRYPTED_SECRET_KEY_002",
-     "description": "premium key", "status": "ACTIVE", "allowedIps": "*"},
+     "description": "premium key", "status": "ACTIVE", "allowedIps": "*", "rateLimitTier": "PREMIUM"},
     {"id": 3, "accessKey": "expired-access-key", "clientId": "client-003", "secret": "AES_ENCRYPTED_SECRET_KEY_EXPIRED",
-     "description": "expired key", "status": "ACTIVE", "allowedIps": "192.168.1.100", "expired": True},
+     "description": "expired key", "status": "ACTIVE", "allowedIps": "192.168.1.100", "rateLimitTier": "STANDARD", "expired": True},
     {"id": 4, "accessKey": "inactive-access-key", "clientId": "client-004", "secret": "AES_ENCRYPTED_SECRET_KEY_INACTIVE",
-     "description": "suspended key", "status": "SUSPENDED", "allowedIps": "10.0.0.0/8"},
+     "description": "suspended key", "status": "SUSPENDED", "allowedIps": "10.0.0.0/8", "rateLimitTier": "BASIC"},
     {"id": 5, "accessKey": "enterprise-access-key", "clientId": "enterprise-client-001", "secret": "AES_ENCRYPTED_SECRET_KEY_ENTERPRISE",
-     "description": "enterprise key", "status": "ACTIVE", "allowedIps": "203.0.113.0/24,198.51.100.0/24"},
+     "description": "enterprise key", "status": "ACTIVE", "allowedIps": "203.0.113.0/24,198.51.100.0/24", "rateLimitTier": "ENTERPRISE"},
 ]
+CREATED = [0]
 EXPIRED = {key["accessKey"] for key in KEYS if key.pop("expired", False)}
 for _key in KEYS:
     _key.update(createdAt=STAMP, updatedAt=STAMP)
@@ -199,9 +215,12 @@ class ApiKeyHandler(BaseHTTPRequestHandler):
                 client_id = request["clientId"]
             except (ValueError, KeyError, TypeError):
                 return self._reply(400, {"errorMessage": "clientId: must not be blank"})
-            created = {"id": 1000 + len(REQUESTS), "accessKey": f"ak-double-{len(REQUESTS)}", "clientId": client_id,
-                       "secret": "generated-secret", "description": request.get("description"), "status": "ACTIVE",
-                       "allowedIps": request.get("allowedIps"), "createdAt": STAMP, "updatedAt": STAMP}
+            CREATED[0] += 1
+            created = {"id": 1000 + CREATED[0], "accessKey": f"ak-double-{os.getpid()}-{CREATED[0]}", "clientId": client_id,
+                       "secret": f"generated-secret-{CREATED[0]}", "description": request.get("description"), "status": "ACTIVE",
+                       "allowedIps": None, "rateLimitTier": request.get("rateLimitTier") or "BASIC",
+                       "createdAt": STAMP, "updatedAt": STAMP}
+            KEYS.append(created)  # like the real service, a created key can be used right away
             return self._reply(200, {"data": created})
         if path.startswith(base + "/access/") and self.command == "GET":
             key = next((k for k in KEYS if k["accessKey"] == path[len(base + "/access/"):]), None)

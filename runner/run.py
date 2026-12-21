@@ -341,6 +341,7 @@ class Scenario:
         self.name, self.report, self.up = name, report, up
         self.run_id = gw.RUN_ID
         self.keys = gw.TARGETS["keys"]
+        self.targets = gw.TARGETS
         self.redis = gw.redis_or_none()
         self.counter = 0
 
