@@ -1,0 +1,47 @@
+{
+  "comment": "Where the runner finds things. The same host ports are used by docker compose (make up) and by the local doubles (make local-up).",
+  "redis": {
+    "host": "127.0.0.1",
+    "port": 16379
+  },
+  "upstream": "http://127.0.0.1:18081",
+  "reference": "gateway-java",
+  "modules": {
+    "gateway-java": {
+      "url": "http://127.0.0.1:18080"
+    },
+    "gateway-kotlin": {
+      "url": "http://127.0.0.1:18180"
+    },
+    "gateway-rust": {
+      "url": "http://127.0.0.1:18280"
+    }
+  },
+  "keys": {
+    "key2": {
+      "access_key": "test-access-key-002",
+      "secret": "AES_ENCRYPTED_SECRET_KEY_002",
+      "client_id": "client-002"
+    },
+    "suspended": {
+      "access_key": "inactive-access-key",
+      "secret": "AES_ENCRYPTED_SECRET_KEY_INACTIVE",
+      "client_id": "client-004"
+    },
+    "unknown": {
+      "access_key": "no-such-access-key",
+      "secret": "whatever",
+      "client_id": "nobody"
+    },
+    "expired": {
+      "access_key": "expired-access-key",
+      "secret": "AES_ENCRYPTED_SECRET_KEY_EXPIRED",
+      "client_id": "client-003"
+    },
+    "enterprise": {
+      "access_key": "enterprise-access-key",
+      "secret": "AES_ENCRYPTED_SECRET_KEY_ENTERPRISE",
+      "client_id": "enterprise-client-001"
+    }
+  }
+}

@@ -5,3 +5,5 @@ services.json
 report/
 __pycache__/
 .DS_Store
+bench/results.jsonl
+bench/results.md

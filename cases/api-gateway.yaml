@@ -1,0 +1,162 @@
+{
+  "module": "api-gateway",
+  "about": "One case file for every gateway implementation (gateway-java, gateway-kotlin, gateway-rust). JSON, which is also valid YAML, so the runner needs nothing outside the Python standard library. Placeholders: {{run}} run id, {{module}} module under test, {{idem}} the idempotency key the runner generated. The environment runs with signatures required, timestamp tolerance 300 s, idempotency on, IP whitelist on, no trusted proxies (so X-Forwarded-For from the runner must be ignored), request bodies up to 10 MiB.",
+  "cases": [
+    {"endpoint": "GET /api/v1/api-keys", "kind": "success", "name": "signed list request reaches api-key-service",
+     "request": {"as": "key2"},
+     "expect": {"http": 200, "json": {"data.content": "exists"}, "headers": {"x-request-id": "present"}, "redis": {"idempotency:{{access_key}}:{{idem}}": {"status": "COMPLETED", "response": "200"}, "api_key:{{access_key}}": {"clientId": "client-002"}}}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "success", "name": "query string is signed in canonical (sorted) order",
+     "request": {"as": "key2", "query": "size=5&page=0"},
+     "expect": {"http": 200}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "success", "name": "percent-encoded query is signed in decoded form",
+     "request": {"as": "key2", "query": "note=created%20at&q=%ED%95%9C%EA%B8%80"},
+     "expect": {"http": 200}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "success", "name": "caller's X-Request-ID is echoed",
+     "request": {"as": "key2", "headers": {"X-Request-ID": "req-{{run}}-{{module}}"}},
+     "expect": {"http": 200, "headers": {"x-request-id": "req-{{run}}-{{module}}"}}},
+
+    {"endpoint": "POST /api/v1/api-keys", "kind": "success", "name": "signed create with a JSON body",
+     "request": {"as": "key2", "body": {"clientId": "it-{{run}}", "description": "created by the gate, 한글"}},
+     "expect": {"http": 200, "json": {"data.clientId": "it-{{run}}"}, "redis": {"idempotency:{{access_key}}:{{idem}}": {"status": "COMPLETED", "response": "200"}}}},
+
+    {"endpoint": "POST /api/v1/api-keys", "kind": "success", "name": "body sent with extra whitespace matches the signature of its compact form",
+     "request": {"as": "key2", "body": "{ \"clientId\" : \"it-{{run}}\",\n  \"description\" : \"spaced\" }", "signed_body": "{\"clientId\":\"it-{{run}}\",\"description\":\"spaced\"}"},
+     "expect": {"http": 200, "json": {"data.clientId": "it-{{run}}"}}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "success", "name": "HmacSHA512 signature",
+     "request": {"as": "key2", "algorithm": "HmacSHA512"},
+     "expect": {"http": 200}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "success", "name": "algorithm omitted defaults to HmacSHA256",
+     "request": {"as": "key2", "omit": ["algorithm"]},
+     "expect": {"http": 200}},
+
+    {"endpoint": "GET /api/v1/api-keys-test/access/test-access-key-002", "kind": "success", "name": "open route rewrites the path and needs no signature",
+     "request": {},
+     "expect": {"http": 200, "json": {"data.accessKey": "test-access-key-002"}, "headers": {"x-request-id": "present"}}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "no Authorization header",
+     "request": {},
+     "expect": {"http": 401, "error": "Missing authentication information", "headers": {"x-request-id": "present"}}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "Authorization in another scheme",
+     "request": {"authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc"},
+     "expect": {"http": 401, "error": "Invalid Authorization header format"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "idempotency-key missing from Authorization",
+     "request": {"as": "key2", "omit": ["idempotency-key"]},
+     "expect": {"http": 401, "error": "Invalid Authorization header format"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "signature made with another secret",
+     "request": {"as": "key2", "secret": "not-the-secret"},
+     "expect": {"http": 401, "error": "Invalid signature", "redis": {"idempotency:{{access_key}}:{{idem}}": "absent"}},
+     "about": "a request that fails authentication must not use up the idempotency key or leave a record"},
+
+    {"endpoint": "POST /api/v1/api-keys", "kind": "auth", "name": "body changed after signing",
+     "request": {"as": "key2", "body": {"clientId": "attacker"}, "signed_body": "{\"clientId\":\"victim\"}"},
+     "expect": {"http": 401, "error": "Invalid signature"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "query changed after signing",
+     "request": {"as": "key2", "query": "size=500", "signed_query": "size=5"},
+     "expect": {"http": 401, "error": "Invalid signature"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "signed-date older than the tolerance",
+     "request": {"as": "key2", "signed_date_offset": -400},
+     "expect": {"http": 401, "error_prefix": "Timestamp out of tolerance: 40"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "signed-date in the future beyond the tolerance",
+     "request": {"as": "key2", "signed_date_offset": 400},
+     "expect": {"http": 401, "error_prefix": "Timestamp out of tolerance: "}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "signed-date without an offset",
+     "request": {"as": "key2", "signed_date": "2025-10-14T10:09:51"},
+     "expect": {"http": 401, "error_prefix": "Invalid timestamp format: "}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "unknown algorithm",
+     "request": {"authorization": "algorithm=HmacSHA3, access-key=test-access-key-002, signed-date=2025-10-14T10:09:51+09:00, signature=00, idempotency-key=it-{{run}}-{{module}}-alg"},
+     "expect": {"http": 401, "error_prefix": "Timestamp out of tolerance: "},
+     "about": "the timestamp is checked before the signature, so a stale date is what gets reported"},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "access key that does not exist",
+     "request": {"as": "unknown"},
+     "expect": {"http": 401, "error": "API key not found"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "suspended access key",
+     "request": {"as": "suspended"},
+     "expect": {"http": 401, "error": "API key is not active"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "expired access key",
+     "request": {"as": "expired"},
+     "expect": {"http": 401, "error": "API key has expired"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "client address outside the key's whitelisted ranges",
+     "request": {"as": "enterprise"},
+     "expect": {"http": 403, "error": "IP address not allowed for this API key"},
+     "about": "the key allows only 203.0.113.0/24 and 198.51.100.0/24; the runner connects from neither"},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "whitelisted address claimed in X-Forwarded-For by an untrusted client",
+     "request": {"as": "enterprise", "headers": {"X-Forwarded-For": "203.0.113.10"}},
+     "expect": {"http": 403, "error": "IP address not allowed for this API key"},
+     "about": "forwarding headers count only when the peer is a configured trusted proxy"},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "auth", "name": "whitelisted address claimed in X-Real-IP by an untrusted client",
+     "request": {"as": "enterprise", "headers": {"X-Real-IP": "198.51.100.20"}},
+     "expect": {"http": 403, "error": "IP address not allowed for this API key"}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "state", "name": "idempotency key used twice",
+     "request": {"as": "key2", "times": 2},
+     "expect": {"http": 409, "error": "Duplicate request with this idempotency key"}},
+
+    {"endpoint": "POST /api/v1/api-keys", "kind": "input", "name": "chunked body (no Content-Length) signed with its real content",
+     "request": {"as": "key2", "body": {"clientId": "it-{{run}}"}, "chunked": true},
+     "expect": {"http": 200, "json": {"data.clientId": "it-{{run}}"}}},
+
+    {"endpoint": "POST /api/v1/api-keys", "kind": "auth", "name": "chunked body sent under a signature made without a body",
+     "request": {"as": "key2", "body": {"clientId": "smuggled"}, "signed_body": "", "chunked": true},
+     "expect": {"http": 401, "error": "Invalid signature"},
+     "about": "before the fix a chunked body was not read for verification and reached api-key-service unsigned"},
+
+    {"endpoint": "POST /api/v1/api-keys", "kind": "input", "name": "body larger than max-request-size",
+     "request": {"body_bytes": 10485761, "headers": {"Content-Type": "application/json"}},
+     "expect": {"http": 413, "error": "Request body too large"}},
+
+    {"endpoint": "POST /api/v1/api-keys", "kind": "input", "name": "chunked body larger than max-request-size",
+     "request": {"body_bytes": 10485761, "chunked": true, "headers": {"Content-Type": "application/json"}},
+     "expect": {"http": 413, "error": "Request body too large"}},
+
+    {"endpoint": "POST /api/v1/api-keys", "kind": "input", "name": "create without clientId is rejected by api-key-service",
+     "request": {"as": "key2", "body": {"description": "no client"}},
+     "expect": {"http": 400}},
+
+    {"endpoint": "GET /api/v1/api-keys", "kind": "input", "name": "sort by a field that does not exist is rejected by api-key-service",
+     "request": {"as": "key2", "query": "sort=nope"},
+     "expect": {"http": 400, "error": "Invalid request parameter"}},
+
+    {"endpoint": "GET /no-such-route", "kind": "notfound", "name": "path that matches no route",
+     "request": {},
+     "expect": {"http": 404, "error": "Resource not found", "headers": {"x-request-id": "absent"}}},
+
+    {"endpoint": "GET /api/v1/api-keys-test/access/no-such-access-key", "kind": "notfound", "name": "upstream error passes through the open route",
+     "request": {},
+     "expect": {"http": 400, "error": "API key not found"}},
+
+    {"endpoint": "GET /fallback/api-key-service", "kind": "state", "name": "fallback endpoint answers 503",
+     "request": {},
+     "expect": {"http": 503, "error": "API Key Service is temporarily unavailable. Please try again later."}},
+
+    {"endpoint": "GET /fallback/analytics-service", "kind": "state", "name": "analytics fallback endpoint answers 503",
+     "request": {},
+     "expect": {"http": 503, "error": "Analytics Service is temporarily unavailable. Please try again later."}},
+
+    {"endpoint": "GET /internal/api/v1/analytics/summary", "kind": "state", "name": "analytics-service is not in the environment, so its route falls back",
+     "request": {},
+     "expect": {"http": 503, "error": "Analytics Service is temporarily unavailable. Please try again later."}},
+
+    {"endpoint": "GET /actuator/health", "kind": "success", "name": "health",
+     "request": {},
+     "expect": {"http": 200, "json": {"status": "UP"}}}
+  ]
+}
