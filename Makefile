@@ -2,7 +2,7 @@
 # Startup and test commands (build, up, smoke, api-test, api-scenarios) differ per project: edit the "project fills in" section.
 # Every recipe that touches docker goes through scripts/, which load .env, .env.local, and the caller's
 # environment in one place (scripts/lib.sh), so make and the scripts always agree on IT_PROJECT.
-.PHONY: help claim release who code-check gate-record scope prepush install-hook public-scan test build up reset smoke api-test api-scenarios
+.PHONY: help claim release who code-check gate-record scope prepush install-hook public-scan test build up reset smoke api-test api-scenarios inventory local-up local-down local-test bench
 
 export IT_KEY := $(or $(K),$(IT_KEY))
 CLAIM_CHECK = @scripts/claim.sh check
@@ -40,9 +40,22 @@ test:          ## tests for this repository's own scripts (no docker needed)
 	@tests/run.sh
 
 # --- project fills in: start each with $(CLAIM_CHECK) so nothing runs without a claim ---
-build:         ## build artifacts and images; call scripts/build-image.sh per app
+dir_of = $(shell sed -n 's/^$(1)=//p' .env.local .env 2>/dev/null | head -n 1)
+GATEWAY_DIR := $(call dir_of,GATEWAY_DIR)
+GATEWAY_KOTLIN_DIR := $(call dir_of,GATEWAY_KOTLIN_DIR)
+GATEWAY_RUST_DIR := $(call dir_of,GATEWAY_RUST_DIR)
+build:         ## build the app images from each repository's HEAD (S="gateway-rust" to build only some)
 	$(CLAIM_CHECK)
-	@echo "Connect your build script here (docs/ADOPTING.md)"; exit 1
+	@for app in $(or $(S),api-key-service gateway-java gateway-kotlin gateway-rust); do \
+	  case $$app in \
+	    api-key-service) d=$(GATEWAY_DIR); f=backend/exec-services/api-key-service/Dockerfile ;; \
+	    gateway-java)    d=$(GATEWAY_DIR); f=backend/api-gateway/Dockerfile ;; \
+	    gateway-kotlin)  d=$(GATEWAY_KOTLIN_DIR); f=Dockerfile ;; \
+	    gateway-rust)    d=$(GATEWAY_RUST_DIR); f=Dockerfile ;; \
+	    *) echo "unknown app: $$app"; exit 2 ;; \
+	  esac; \
+	  scripts/build-image.sh $$app $$d $$f || exit 1; \
+	done
 up:            ## start middleware, then apps; wait for healthy (P=<profile>)
 	$(CLAIM_CHECK)
 	scripts/dc.sh $(if $(P),--profile $(P)) up -d --wait
@@ -50,15 +63,30 @@ reset:         ## delete containers and database volumes, then start from schema
 	$(CLAIM_CHECK)
 	scripts/dc.sh down -v --remove-orphans
 	$(MAKE) up
-smoke:         ## startup, health, connections, ERROR logs
+smoke:         ## startup, health, connections (ARGS="--module gateway-rust")
 	$(CLAIM_CHECK)
 	$(CODE_CHECK)
-	@echo "Connect your smoke script here"; exit 1
+	@python3 runner/run.py smoke $(ARGS)
 api-test:      ## API cases (ARGS="--module <module> --kind auth")
 	$(CLAIM_CHECK)
 	$(CODE_CHECK)
-	@echo "Connect your case runner here (docs/TEST-MODEL.md)"; exit 1
-api-scenarios: ## cross-service scenarios (S="deposit withdraw")
+	@python3 runner/run.py api-test $(ARGS)
+api-scenarios: ## cross-service scenarios (S="signed_flow interop")
 	$(CLAIM_CHECK)
 	$(CODE_CHECK)
-	@echo "Connect your scenario runner here (docs/TEST-MODEL.md)"; exit 1
+	@python3 runner/run.py scenarios $(S)
+inventory:     ## rebuild catalog/inventory.tsv from the gateways' route configuration
+	@python3 runner/run.py inventory
+
+# --- without docker: the same runner against natively started gateways and local doubles. NOT the gate:
+# --- no claim, no code-check, working-tree builds. Report such a run as "local doubles", never as a gate result.
+bench: ## measure the three gateways one at a time under the same limits (bench/run.sh; needs k6 and the built images)
+	bench/run.sh $(S)
+
+local-up:      ## start the doubles (redis, api-key-service) and every gateway that has a build
+	@scripts/local.sh up
+local-down:    ## stop what local-up started
+	@scripts/local.sh down
+local-test:    ## smoke, API cases and scenarios against local-up (ARGS, S as above)
+	@python3 runner/run.py smoke; a=$$?; python3 runner/run.py api-test $(ARGS); b=$$?; python3 runner/run.py scenarios $(S); c=$$?; \
+	  echo "local doubles run, not a gate result"; [ $$a = 0 ] && [ $$b = 0 ] && [ $$c = 0 ]

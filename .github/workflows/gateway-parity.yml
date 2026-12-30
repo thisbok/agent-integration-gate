@@ -1,0 +1,32 @@
+# Builds the Java, Kotlin and Rust gateways from their repositories, starts them next to one Redis, Kafka,
+# MySQL and api-key-service, and runs the same cases against all three.
+name: gateway-parity
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * 0"
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with: {path: agent-integration-gate}
+      - uses: actions/checkout@v5
+        with: {repository: thisbok/spring-cloud-gateway-security-example, path: spring-cloud-gateway-security-example}
+      - uses: actions/checkout@v5
+        with: {repository: thisbok/spring-cloud-gateway-coroutines-security-example, path: spring-cloud-gateway-coroutines-security-example}
+      - uses: actions/checkout@v5
+        with: {repository: thisbok/axum-gateway-security-example, path: axum-gateway-security-example}
+      - name: build, start, test
+        working-directory: agent-integration-gate
+        run: |
+          make claim K=ci N="gateway parity in CI"
+          make build K=ci
+          make up K=ci
+          make smoke K=ci
+          make api-test K=ci
+          make api-scenarios K=ci
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: gate-report, path: agent-integration-gate/report}

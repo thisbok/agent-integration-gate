@@ -1,0 +1,138 @@
+# Integration environment for the gateway implementations (Java original, Kotlin port, Rust port).
+# App images are built by `make build` (scripts/build-image.sh) and tagged $IT_PROJECT/<app>:local.
+# Host ports match targets.json, so the runner works the same against this and against scripts/local.sh.
+#
+# The three gateways get identical settings. They run with a profile that has no file of its own ("it"), so the
+# base application.yml applies: signature required, timestamp tolerance 300 s, idempotency on. The IP whitelist
+# is switched on because the cases cover it.
+
+x-gateway-env: &gateway-env
+  SPRING_PROFILES_ACTIVE: it
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  KAFKA_SERVERS: kafka:9092
+  API_KEY_SERVICE_URL: http://api-key-service:18081
+  # analytics-service is not part of this environment; its route is expected to fall back (see the cases)
+  ANALYTICS_SERVICE_URL: http://127.0.0.1:18082
+  API_KEY_IP_WHITELIST_ENABLED: "true"
+  # a low limit for BASIC keys so the rate limit scenario can reach it; the other tiers keep their defaults
+  RATE_LIMIT_BASIC: "5"
+  MANAGEMENT_HEALTH_SHOW_DETAILS: always
+  MANAGEMENT_HEALTH_SHOW_COMPONENTS: always
+
+x-gateway: &gateway
+  depends_on:
+    redis: {condition: service_healthy}
+    kafka: {condition: service_healthy}
+    api-key-service: {condition: service_healthy}
+  environment: *gateway-env
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:18080/actuator/health"]
+    interval: 5s
+    timeout: 3s
+    retries: 40
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      # Throwaway database of a local test environment; not a secret
+      MYSQL_ROOT_PASSWORD: it-only-root
+      MYSQL_DATABASE: pg_sandbox
+      TZ: Asia/Seoul
+    volumes:
+      # Schema and seed keys come from the service repository's own migrations, applied in file-name order
+      - ${GATEWAY_DIR}/backend/module-core/src/main/resources/db/migration:/docker-entrypoint-initdb.d:ro
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # over TCP: the image runs its init scripts on a socket-only server first, and a socket check
+      # would call that one healthy before the real server is listening
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -P3306 --protocol=tcp -uroot -pit-only-root -e 'select count(*) from pg_sandbox.api_keys' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  api-key-service:
+    image: ${IT_PROJECT}/api-key-service:local
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment:
+      # The service has only a local profile, with localhost addresses; these override it (Spring relaxed binding)
+      DATABASE_WRITE_URL: jdbc:mysql://mysql:3306/pg_sandbox?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
+      DATABASE_READ_URL: jdbc:mysql://mysql:3306/pg_sandbox?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
+      DB_WRITE_USERNAME: root
+      DB_WRITE_PASSWORD: it-only-root
+      DB_READ_USERNAME: root
+      DB_READ_PASSWORD: it-only-root
+      SPRING_DATA_REDIS_HOST: redis
+      MANAGEMENT_TRACING_ENABLED: "false"
+    ports: ["127.0.0.1:18081:18081"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:18081/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  gateway-java:
+    <<: *gateway
+    image: ${IT_PROJECT}/gateway-java:local
+    ports: ["127.0.0.1:18080:18080"]
+
+  gateway-kotlin:
+    <<: *gateway
+    image: ${IT_PROJECT}/gateway-kotlin:local
+    ports: ["127.0.0.1:18180:18080"]
+
+  # Same settings as the two Spring gateways, in this gateway's own names (config/gateway.toml)
+  gateway-rust:
+    image: ${IT_PROJECT}/gateway-rust:local
+    ports: ["127.0.0.1:18280:18080"]
+    depends_on:
+      redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      api-key-service: {condition: service_healthy}
+    environment:
+      GATEWAY_REDIS__HOST: redis
+      GATEWAY_KAFKA__BROKERS: kafka:9092
+      GATEWAY_UPSTREAMS__API_KEY_SERVICE: http://api-key-service:18081
+      GATEWAY_UPSTREAMS__ANALYTICS_SERVICE: http://127.0.0.1:18082
+      GATEWAY_AUTH__IP_WHITELIST: "true"
+      GATEWAY_AUTH__RATE_LIMIT__PER_MINUTE__BASIC: "5"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:18080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+volumes:
+  mysql-data:
